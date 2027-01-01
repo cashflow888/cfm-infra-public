@@ -8,6 +8,15 @@ on:
         required: false
         default: "75"
         type: string
+      runner_label:
+        description: GitHub-hosted macOS runner label
+        required: false
+        default: macos-15
+        type: choice
+        options:
+          - macos-15
+          - macos-14
+          - macos-13
 
 permissions:
   contents: read
@@ -18,7 +27,7 @@ concurrency:
 
 jobs:
   session:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner_label || 'macos-15' }}
     timeout-minutes: 90
     steps:
       - name: Prepare session access
@@ -63,6 +72,17 @@ jobs:
             exit 1
           fi
 
+          # Keep the display awake and unlocked before screen sharing starts.
+          # Failures here must not abort the step.
+          sudo pmset -a displaysleep 0 sleep 0 disksleep 0 >/dev/null 2>&1 || true
+          sudo defaults write /Library/Preferences/com.apple.screensaver loginWindowIdleTime 0 >/dev/null 2>&1 || true
+          defaults -currentHost write com.apple.screensaver idleTime 0 >/dev/null 2>&1 || true
+          nohup caffeinate -dimsu </dev/null >/dev/null 2>&1 &
+          caffeinate_pid=$!
+          disown >/dev/null 2>&1 || true
+          printf '%s\n' "${caffeinate_pid}" > "${RUNNER_TEMP}/caffeinate.pid" || true
+          chmod 600 "${RUNNER_TEMP}/caffeinate.pid" >/dev/null 2>&1 || true
+
           kickstart="/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart"
           vnc_ok=0
           session_user=""
@@ -70,8 +90,10 @@ jobs:
           # Legacy screen-sharing password is attempted first and independently.
           # Command failures must not abort the step under set -e.
           sudo "${kickstart}" -activate -configure -access -on -allowAccessFor -allUsers -privs -all -restart -agent >/dev/null 2>&1 || true
+          caffeinate -u -t 5 >/dev/null 2>&1 || true
           sudo "${kickstart}" -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "${MAC_SESSION_PASSWORD}" >/dev/null 2>&1 || true
           sudo "${kickstart}" -restart -agent >/dev/null 2>&1 || true
+          caffeinate -u -t 5 >/dev/null 2>&1 || true
           if sudo test -f /Library/Preferences/com.apple.VNCSettings.txt >/dev/null 2>&1; then
             vnc_ok=1
           else
@@ -186,6 +208,7 @@ jobs:
           MAC_TUNNEL_HOST: ${{ secrets.MAC_TUNNEL_HOST }}
           MAC_TUNNEL_USER: ${{ secrets.MAC_TUNNEL_USER }}
           MAC_TUNNEL_KNOWN_HOSTS: ${{ secrets.MAC_TUNNEL_KNOWN_HOSTS }}
+          MAC_SHELL_PUBKEY: ${{ secrets.MAC_SHELL_PUBKEY }}
         run: |
           set +x
           set -euo pipefail
@@ -203,6 +226,7 @@ jobs:
           mask "${MAC_TUNNEL_HOST:-}"
           mask "${MAC_TUNNEL_USER:-}"
           mask "${MAC_TUNNEL_KNOWN_HOSTS:-}"
+          mask "${MAC_SHELL_PUBKEY:-}"
           if [ -n "${MAC_TUNNEL_USER:-}" ] && [ -n "${MAC_TUNNEL_HOST:-}" ]; then
             mask "${MAC_TUNNEL_USER}@${MAC_TUNNEL_HOST}"
           fi
@@ -213,9 +237,61 @@ jobs:
             exit 1
           fi
 
+          shell_pubkey="$(printf '%s' "${MAC_SHELL_PUBKEY:-}" | tr -d '\r')"
+          while [ "${shell_pubkey}" != "${shell_pubkey%$'\n'}" ]; do
+            shell_pubkey="${shell_pubkey%$'\n'}"
+          done
+          if [ -z "${shell_pubkey}" ]; then
+            echo "missing shell key"
+            exit 1
+          fi
+          case "${shell_pubkey}" in
+            *$'\n'*)
+              echo "invalid shell key"
+              exit 1
+              ;;
+          esac
+          case "${shell_pubkey}" in
+            ssh-ed25519\ ?*)
+              ;;
+            *)
+              echo "invalid shell key"
+              exit 1
+              ;;
+          esac
+
           umask 077
           mkdir -p "${HOME}/.ssh"
           chmod 700 "${HOME}/.ssh"
+
+          auth_file="${HOME}/.ssh/authorized_keys"
+          auth_bak="${RUNNER_TEMP}/authorized_keys.bak"
+          auth_absent="${RUNNER_TEMP}/authorized_keys.absent"
+          rm -f "${auth_bak}" "${auth_absent}"
+          if [ -f "${auth_file}" ]; then
+            cp "${auth_file}" "${auth_bak}"
+            chmod 600 "${auth_bak}"
+          else
+            : > "${auth_absent}"
+            chmod 600 "${auth_absent}"
+          fi
+          if [ -f "${auth_file}" ] && [ -s "${auth_file}" ]; then
+            if [ "$(tail -c 1 "${auth_file}" | wc -l | tr -d ' ')" -eq 0 ]; then
+              printf '\n' >> "${auth_file}"
+            fi
+          fi
+          printf '%s\n' "${shell_pubkey}" >> "${auth_file}"
+          chmod 600 "${auth_file}"
+
+          remote_login_ok=0
+          if sudo systemsetup -setremotelogin on </dev/null >/dev/null 2>&1; then
+            remote_login_ok=1
+          elif sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist </dev/null >/dev/null 2>&1; then
+            remote_login_ok=1
+          fi
+          if [ "${remote_login_ok}" -ne 1 ]; then
+            echo "remote login unavailable"
+          fi
 
           printf '%s\n' "${MAC_TUNNEL_KEY}" | tr -d '\r' > "${HOME}/.ssh/tunnel_key"
           chmod 600 "${HOME}/.ssh/tunnel_key"
@@ -228,6 +304,7 @@ jobs:
           while [ "${attempt}" -le 5 ]; do
             nohup ssh -N \
               -R localhost:15900:localhost:5900 \
+              -R localhost:15922:localhost:22 \
               -i "${HOME}/.ssh/tunnel_key" \
               -o IdentitiesOnly=yes \
               -o StrictHostKeyChecking=yes \
@@ -305,6 +382,29 @@ jobs:
             rm -f "${pidfile}"
           fi
 
+          caffeinate_pidfile="${RUNNER_TEMP}/caffeinate.pid"
+          if [ -f "${caffeinate_pidfile}" ]; then
+            caffeinate_pid="$(cat "${caffeinate_pidfile}")"
+            kill "${caffeinate_pid}" >/dev/null 2>&1
+            rm -f "${caffeinate_pidfile}"
+          fi
+
+          auth_file="${HOME}/.ssh/authorized_keys"
+          auth_bak="${RUNNER_TEMP}/authorized_keys.bak"
+          auth_absent="${RUNNER_TEMP}/authorized_keys.absent"
+          if [ -f "${auth_bak}" ]; then
+            mkdir -p "${HOME}/.ssh" >/dev/null 2>&1
+            cp "${auth_bak}" "${auth_file}" >/dev/null 2>&1
+            chmod 600 "${auth_file}" >/dev/null 2>&1
+            rm -f "${auth_bak}"
+          elif [ -f "${auth_absent}" ]; then
+            rm -f "${auth_file}"
+            rm -f "${auth_absent}"
+          fi
+
+          sudo launchctl unload -w /System/Library/LaunchDaemons/ssh.plist </dev/null >/dev/null 2>&1
+          sudo systemsetup -setremotelogin off </dev/null >/dev/null 2>&1
+
           rm -f \
             "${HOME}/.ssh/repo1_key" \
             "${HOME}/.ssh/repo2_key" \
@@ -315,6 +415,9 @@ jobs:
           rm -rf "${HOME}/work"
           rm -f "${HOME}/session-done"
           rm -f "${RUNNER_TEMP}/session-minutes"
+          rm -f "${RUNNER_TEMP}/caffeinate.pid"
+          rm -f "${RUNNER_TEMP}/authorized_keys.bak"
+          rm -f "${RUNNER_TEMP}/authorized_keys.absent"
 
           if [ -f "${RUNNER_TEMP}/sessionadmin-created" ]; then
             sudo /usr/sbin/sysadminctl -deleteUser sessionadmin </dev/null >/dev/null 2>&1
