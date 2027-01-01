@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from felugyelo import jelzes, main_red, ultra_wake  # noqa: E402
+from felugyelo import jelzes, main_red, supervisor_wake  # noqa: E402
 
 GITLEAKS = ROOT / ".gitleaks.toml"
 T0 = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
@@ -189,7 +189,7 @@ def test_main_red_hook_and_path_suffix():
     ] == "cimke"
 
 
-# --- ultra_wake ---
+# --- supervisor_wake ---
 
 
 def _cfg(tmp_path):
@@ -200,7 +200,7 @@ def test_wake_log_uses_config_data_dir(tmp_path, monkeypatch):
     monkeypatch.delenv("INFRA_DATA_DIR", raising=False)
     monkeypatch.delenv("INFRA_WAKE_KOZOS_CEL", raising=False)
     cfg = _cfg(tmp_path)
-    sor = ultra_wake.naplo(
+    sor = supervisor_wake.naplo(
         cfg,
         cel="worker-a",
         ref="ref-1",
@@ -213,12 +213,12 @@ def test_wake_log_uses_config_data_dir(tmp_path, monkeypatch):
     adat = json.loads(naplo.read_text(encoding="utf-8"))
     assert adat["tetelek"][0]["ref"] == "ref-1"
     assert sor["wake"] is True
-    assert ultra_wake.friss(cfg, "worker-a", forras="supervisor", now=T0)["ref"] == "ref-1"
+    assert supervisor_wake.friss(cfg, "worker-a", forras="supervisor", now=T0)["ref"] == "ref-1"
 
 
 def test_wake_log_honors_infra_data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("INFRA_DATA_DIR", str(tmp_path / "env-data"))
-    ultra_wake.naplo(
+    supervisor_wake.naplo(
         {"data_dir": str(tmp_path / "ignored")},
         cel="worker-a",
         ref="ref-env",
@@ -235,7 +235,7 @@ def test_wake_log_default_data_dir(tmp_path, monkeypatch):
     monkeypatch.delenv("INFRA_CONFIG_PATH", raising=False)
     monkeypatch.delenv("FELUGYELO_CONFIG", raising=False)
     monkeypatch.chdir(tmp_path)
-    ultra_wake.naplo(
+    supervisor_wake.naplo(
         {"data_dir": "./data"},
         cel="worker-a",
         ref="ref-default",
@@ -250,23 +250,23 @@ def test_wake_window_and_source_match(tmp_path, monkeypatch):
     monkeypatch.delenv("INFRA_DATA_DIR", raising=False)
     monkeypatch.delenv("INFRA_WAKE_KOZOS_CEL", raising=False)
     cfg = _cfg(tmp_path)
-    ultra_wake.naplo(
+    supervisor_wake.naplo(
         cfg, cel="worker-a", ref="r1", ok="wake", forras="supervisor", now=T0
     )
-    assert ultra_wake.friss(
+    assert supervisor_wake.friss(
         cfg, "worker-a", forras="supervisor", now=T0 + timedelta(minutes=9)
     )
     assert (
-        ultra_wake.friss(
+        supervisor_wake.friss(
             cfg, "worker-a", forras="other", now=T0 + timedelta(minutes=1)
         )
         is None
     )
-    assert ultra_wake.friss(
+    assert supervisor_wake.friss(
         cfg, "worker-a", forras="supervisor", now=T0 + timedelta(minutes=10)
     )
     assert (
-        ultra_wake.friss(
+        supervisor_wake.friss(
             cfg,
             "worker-a",
             forras="supervisor",
@@ -280,7 +280,7 @@ def test_wake_shared_target_counts_any_source(tmp_path, monkeypatch):
     monkeypatch.delenv("INFRA_DATA_DIR", raising=False)
     monkeypatch.setenv("INFRA_WAKE_KOZOS_CEL", "shared-target")
     cfg = _cfg(tmp_path)
-    ultra_wake.naplo(
+    supervisor_wake.naplo(
         cfg,
         cel="shared-target",
         ref="r2",
@@ -288,13 +288,13 @@ def test_wake_shared_target_counts_any_source(tmp_path, monkeypatch):
         forras="worker-b",
         now=T0,
     )
-    talalt = ultra_wake.friss(
+    talalt = supervisor_wake.friss(
         cfg, "shared-target", forras="supervisor", now=T0 + timedelta(minutes=2)
     )
     assert talalt is not None
     assert talalt["forras"] == "worker-b"
     conn = _sqlite()
-    ultra_wake.naplo(
+    supervisor_wake.naplo(
         cfg,
         cel="shared-target",
         ref="r3",
@@ -303,21 +303,22 @@ def test_wake_shared_target_counts_any_source(tmp_path, monkeypatch):
         now=T0,
         conn=conn,
     )
-    action = conn.execute("SELECT action FROM rules_log").fetchone()[0]
-    assert action == "kozos_wake"
+    row = conn.execute("SELECT rule_id, action FROM rules_log").fetchone()
+    assert row[0] == "wake_notify"
+    assert row[1] == "kozos_wake"
 
 
 def test_wake_event_dedup_and_filter(tmp_path, monkeypatch):
     monkeypatch.delenv("INFRA_DATA_DIR", raising=False)
     cfg = _cfg(tmp_path)
     ref = "CA-VEGE bc-synth01 example/repo#4"
-    ultra_wake.naplo(
+    supervisor_wake.naplo(
         cfg, cel="worker-a", ref=ref, ok="CA-VEGE", forras="supervisor", now=T0
     )
-    assert ultra_wake.dupla_ref(cfg, "bc-synth01", "CA-VEGE") is True
-    assert ultra_wake.dupla_ref(cfg, "example/repo#4", "CA-VEGE") is True
-    assert ultra_wake.dupla_ref(cfg, "bc-other", "CA-VEGE") is False
-    maradek = ultra_wake.szur_dupla(
+    assert supervisor_wake.dupla_ref(cfg, "bc-synth01", "CA-VEGE") is True
+    assert supervisor_wake.dupla_ref(cfg, "example/repo#4", "CA-VEGE") is True
+    assert supervisor_wake.dupla_ref(cfg, "bc-other", "CA-VEGE") is False
+    maradek = supervisor_wake.szur_dupla(
         cfg,
         [
             {"ref": "bc-synth01", "esemeny": "CA-VEGE"},
@@ -335,13 +336,13 @@ def test_wake_log_trims_and_ignores_corrupt_file(tmp_path, monkeypatch):
     ut = tmp_path / "store" / "state" / "wake-naplo.json"
     ut.parent.mkdir(parents=True)
     ut.write_text("{nem-json", encoding="utf-8")
-    ultra_wake.naplo(
+    supervisor_wake.naplo(
         cfg, cel="worker-a", ref="r4", ok="uj", forras="supervisor", wake=False, now=T0
     )
     adat = json.loads(ut.read_text(encoding="utf-8"))
     assert len(adat["tetelek"]) == 1
     assert adat["tetelek"][0]["wake"] is False
-    assert ultra_wake.friss(cfg, "worker-a", forras="supervisor", now=T0) is None
+    assert supervisor_wake.friss(cfg, "worker-a", forras="supervisor", now=T0) is None
 
 
 def test_existing_gitleaks_keeps_tests_allowlist():

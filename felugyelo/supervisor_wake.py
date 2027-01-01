@@ -121,9 +121,9 @@ def naplo(cfg, *, cel, ref, ok, forras, wake=True, now=None, conn=None):
                 "INSERT INTO rules_log(ts,rule_id,severity,action,detail) VALUES(?,?,?,?,?)",
                 (
                     sor["ts"],
-                    "ultra_wake",
+                    "wake_notify",
                     "INFO",
-                    "kozos_wake" if kozos_forras else "felugyelo_wake",
+                    "kozos_wake" if kozos_forras else "supervisor_wake",
                     f"{sor['cel']} {sor['ref']} {sor['ok']}"[:500],
                 ),
             )
