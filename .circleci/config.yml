@@ -28,7 +28,7 @@ jobs:
           command: python3 -m pip install --user pyyaml
       - run:
           name: Compile Python
-          command: python3 -m compileall -q scripts tests
+          command: python3 -m compileall -q felugyelo scripts tests
       - run:
           name: Public CI guard
           command: python3 scripts/ci_public_guard.py

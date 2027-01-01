@@ -37,7 +37,7 @@ jobs:
       - name: Install PyYAML
         run: pip install pyyaml
       - name: Compile Python
-        run: python3 -m compileall -q scripts tests
+        run: python3 -m compileall -q felugyelo scripts tests
       - name: Public CI guard
         run: python3 scripts/ci_public_guard.py
 

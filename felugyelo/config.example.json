@@ -1,0 +1,16 @@
+{
+  "data_dir": "./data",
+  "log_path": "./data/logs/felugyelo.log",
+  "api_base_url": "https://api.example.invalid",
+  "heartbeat_url": "https://heartbeat.example.invalid/health",
+  "notify_to": "ops@example.invalid",
+  "api_token": "ENV:API_TOKEN",
+  "timeouts_sec": {
+    "cycle": 210,
+    "service": 240,
+    "deploy": 90,
+    "measure": 30,
+    "fetch": 20,
+    "merge": 70
+  }
+}

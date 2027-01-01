@@ -28,7 +28,14 @@ Jobs:
 1. `gitleaks` — pinned gitleaks `8.30.1`, SHA256-verified download, working-tree
    and git-history scan with `--redact`
 2. `lint` — `compileall` plus the static public CI guard
-3. `pytest` — unit tests for the public CI guard
+3. `pytest` — unit tests for the public CI guard and the `felugyelo/` core
+
+## Layout / Könyvtárszerkezet
+
+- `felugyelo/` — public-safe core modules and `config.example.json`
+- `infra/ci-meres/` — placeholder for later CI measurement helpers
+- `scripts/` — public CI helpers, including pytest sharding
+- `tests/` — unit tests
 
 GitHub concurrency cancels superseded pull-request runs. CircleCI jobs use a
 temporary virtualenv under `/tmp` and delete pytest `--basetemp` after the run.
@@ -52,7 +59,7 @@ Két CI rendszer futtatja ugyanazt a három jobot párhuzamosan: GitHub-hosted
 ## Local checks / Helyi ellenőrzés
 
 ```bash
-python3 -m compileall -q scripts tests
+python3 -m compileall -q felugyelo scripts tests
 python3 scripts/ci_public_guard.py
 bash scripts/ci_gitleaks.sh
 python3 -m pytest -q tests
