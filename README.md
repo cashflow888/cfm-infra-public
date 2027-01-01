@@ -18,7 +18,7 @@ anyagot nem tárol.
 
 ## CI architecture / CI architektúra
 
-Two CI systems run the same three jobs in parallel:
+Two CI systems run the same jobs in parallel:
 
 - **GitHub Actions** on GitHub-hosted `ubuntu-latest` runners
 - **CircleCI OSS** with `resource_class: small` (5 credits/minute)
@@ -29,6 +29,8 @@ Jobs:
    and git-history scan with `--redact`
 2. `lint` — `compileall` plus the static public CI guard
 3. `pytest` — unit tests for the public CI guard and the `felugyelo/` core
+4. `internal-id-guard` — working tree, filenames, and commit messages; findings
+   print only file, line, and category
 
 ## Layout / Könyvtárszerkezet
 
@@ -40,8 +42,9 @@ Jobs:
 GitHub concurrency cancels superseded pull-request runs. CircleCI jobs use a
 temporary virtualenv under `/tmp` and delete pytest `--basetemp` after the run.
 
-Két CI rendszer futtatja ugyanazt a három jobot párhuzamosan: GitHub-hosted
-`ubuntu-latest` és CircleCI OSS `small`. A tükrözött jobok: gitleaks, lint, pytest.
+Két CI rendszer futtatja ugyanazokat a jobokat párhuzamosan: GitHub-hosted
+`ubuntu-latest` és CircleCI OSS `small`. A tükrözött ellenőrzések: gitleaks,
+lint, pytest, belsőazonosító-szűrő.
 
 ## Secret scanning and fork-PR protection / Titokszűrés és fork-PR védelem
 
@@ -51,7 +54,12 @@ Két CI rendszer futtatja ugyanazt a három jobot párhuzamosan: GitHub-hosted
 - `scripts/ci_gitleaks.sh` never prints secret values.
 - Workflows use `pull_request` and `push` only. `pull_request_target` is rejected.
 - Workflow `permissions` default to `contents: read`.
-- CI uses no repository secrets, so a fork pull request cannot exfiltrate tokens.
+- `scripts/ci_internal_id_guard.py` keeps the denylist in memory and never prints
+  list entries or matched text. The GitHub Actions secret is passed only for
+  `push` and for same-repository pull requests. A fork pull request receives an
+  empty value, so only generic structural patterns run there. A later `main`
+  push re-checks with the secret. CircleCI runs the same script without that
+  secret, so it stays on the generic patterns.
 - `scripts/ci_public_guard.py` fails the build if a workflow asks for a
   `self-hosted` runner, `pull_request_target`, or `write-all` permissions, or if
   CircleCI leaves the `small` resource class without an `# OOM-EVIDENCE:` comment.
@@ -61,6 +69,7 @@ Két CI rendszer futtatja ugyanazt a három jobot párhuzamosan: GitHub-hosted
 ```bash
 python3 -m compileall -q felugyelo scripts tests
 python3 scripts/ci_public_guard.py
+python3 scripts/ci_internal_id_guard.py
 bash scripts/ci_gitleaks.sh
 python3 -m pytest -q tests
 ```

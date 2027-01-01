@@ -32,6 +32,9 @@ jobs:
       - run:
           name: Public CI guard
           command: python3 scripts/ci_public_guard.py
+      - run:
+          name: Internal identifier guard
+          command: python3 scripts/ci_internal_id_guard.py
 
   pytest:
     docker:
