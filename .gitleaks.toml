@@ -1,0 +1,59 @@
+# Public-repo gitleaks gate for cfm-infra-public.
+# Default rules stay enabled; custom rules add private-network, credential,
+# and personal-contact checks. Findings are always redacted by CI.
+
+title = "cfm-infra-public gitleaks config"
+
+[extend]
+useDefault = true
+
+# RFC1918 / private IPv4 addresses. tests/ is allowlisted globally so synthetic
+# fixtures can live there. Documentation must not include live private addresses.
+[[rules]]
+id = "rfc1918-ipv4"
+description = "Private RFC1918 IPv4 address is not allowed in public source files."
+regex = '''\b(?:10\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)|172\.(?:1[6-9]|2\d|3[01])\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)|192\.168\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d))\b'''
+keywords = ["10.", "172.", "192.168."]
+tags = ["network", "rfc1918"]
+
+[[rules.allowlists]]
+description = "Synthetic RFC1918 fixtures belong only under tests/."
+paths = ['''(?:^|/)tests/''']
+
+# Private key blocks. Default gitleaks already covers this; the extra rule
+# keeps the public gate explicit for OpenSSH/RSA/EC/DSA material.
+[[rules]]
+id = "public-repo-private-ssh-key"
+description = "Private SSH or PEM key material is forbidden in this public repository."
+regex = '''-----BEGIN[ A-Z0-9_-]{0,40}PRIVATE KEY(?: BLOCK)?-----'''
+keywords = ["-----begin"]
+tags = ["key", "ssh"]
+
+# Bearer tokens and generic API token assignments.
+[[rules]]
+id = "public-repo-bearer-token"
+description = "Bearer or API token material is forbidden in this public repository."
+regex = '''(?i)(?:authorization\s*[:=]\s*bearer\s+[A-Za-z0-9\-._~\+/]+=*|bearer\s+[A-Za-z0-9\-._~\+/]{16,}=*|(?:api[_-]?key|api[_-]?token|access[_-]?token|secret[_-]?token)\s*[:=]\s*['"]?[A-Za-z0-9_\-]{16,})'''
+keywords = ["bearer", "api_key", "api-key", "apikey", "api_token", "api-token", "access_token", "access-token", "secret_token"]
+tags = ["token"]
+
+# Personal consumer mailbox addresses in source files.
+[[rules]]
+id = "public-repo-personal-email"
+description = "Personal consumer email addresses are forbidden in public source files."
+regex = '''(?i)\b[A-Z0-9._%+\-]+@(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|me|aol|protonmail|proton|gmx|mail)\.com\b'''
+keywords = ["gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com", "aol.com", "protonmail.com", "proton.com", "gmx.com", "mail.com"]
+tags = ["pii", "email"]
+
+[[rules.allowlists]]
+description = "Synthetic personal-email fixtures belong only under tests/."
+paths = ['''(?:^|/)tests/''']
+
+# Narrow global allowlist: bytecode caches and synthetic fixtures under tests/.
+[allowlist]
+description = "Only bytecode caches and synthetic fixtures under tests/."
+paths = [
+  '''(?:^|/)__pycache__/''',
+  '''\.pyc$''',
+  '''(?:^|/)tests/''',
+]
