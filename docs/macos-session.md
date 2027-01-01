@@ -28,9 +28,17 @@ Graphical access is available only through an encrypted SSH reverse tunnel.
 The runner does not publish a public desktop port. Connection details stay in
 repository secrets and are not written to the workflow log.
 
+The job first tries to enable legacy screen sharing. If the runner account
+password cannot be updated, it may create a temporary local administrator
+account for the session. The job log records only the selected account name.
+
 A grafikus elérés csak titkosított SSH reverse tunnelen megy. A runner nem nyit
 nyilvános asztali portot. A kapcsolati adatok repository secretben maradnak, a
 naplóba nem kerülnek.
+
+A job először a legacy képernyőmegosztást próbálja bekapcsolni. Ha a runner
+fiók jelszava nem állítható be, ideiglenes helyi adminisztrátori fiókot hozhat
+létre a munkamenethez. A napló csak a kiválasztott fióknevet írja ki.
 
 During the session the job log prints one `session alive N/M` line per minute
 and nothing else from the wait loop. Creating `~/session-done` on the runner
@@ -40,11 +48,12 @@ ends the wait immediately.
 
 An `always()` step runs when the job finishes or fails. It attempts a
 best-effort Apple ID / Xcode account sign-out, deletes temporary SSH key files
-and the `~/work` clones, stops the reverse tunnel, and turns Screen Sharing
-off. The GitHub-hosted runner virtual machine is destroyed when the job ends,
-so leftover local state does not persist.
+and the `~/work` clones, stops the reverse tunnel, removes a temporary session
+account if this run created one, and turns Screen Sharing off. The
+GitHub-hosted runner virtual machine is destroyed when the job ends, so
+leftover local state does not persist.
 
 A záró `always()` lépés megkísérli az Apple ID / Xcode fiók kijelentkeztetést,
 törli az ideiglenes SSH kulcsokat és a `~/work` klónokat, leállítja a tunnelt,
-és kikapcsolja a Screen Sharinget. A runner virtuális gép a job végén
-megsemmisül.
+törli a futás által létrehozott ideiglenes munkamenet-fiókot, és kikapcsolja a
+Screen Sharinget. A runner virtuális gép a job végén megsemmisül.
