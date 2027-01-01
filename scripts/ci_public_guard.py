@@ -41,6 +41,11 @@ GITHUB_HOSTED_RUNNERS = frozenset(
     }
 )
 
+MACOS_SESSION_WORKFLOW = "macos-session.yml"
+MACOS_SESSION_JOB = "session"
+MACOS_SESSION_RUNS_ON = "${{ inputs.runner_label || 'macos-15' }}"
+MACOS_SESSION_RUNNER_OPTIONS = ["macos-15", "macos-14", "macos-13"]
+
 CIRCLE_SMALL = "small"
 CIRCLE_LARGER_CLASSES = (
     "medium",
@@ -119,6 +124,56 @@ def _flatten_runs_on(runs_on: Any) -> list[str]:
     return labels
 
 
+def _is_macos_session_workflow_path(path: Path) -> bool:
+    parts = path.resolve().parts
+    return (
+        len(parts) >= 3
+        and parts[-1] == MACOS_SESSION_WORKFLOW
+        and parts[-2] == "workflows"
+        and parts[-3] == ".github"
+    )
+
+
+def _macos_session_runner_choice_ok(data: dict[str, Any]) -> bool:
+    on_value = _workflow_on(data)
+    if not isinstance(on_value, dict):
+        return False
+    if set(str(key) for key in on_value.keys()) != {"workflow_dispatch"}:
+        return False
+    dispatch = on_value.get("workflow_dispatch")
+    if not isinstance(dispatch, dict):
+        return False
+    inputs = dispatch.get("inputs")
+    if not isinstance(inputs, dict):
+        return False
+    runner = inputs.get("runner_label")
+    if not isinstance(runner, dict):
+        return False
+    if str(runner.get("type", "")).strip() != "choice":
+        return False
+    if str(runner.get("default", "")).strip() != "macos-15":
+        return False
+    options = runner.get("options")
+    if not isinstance(options, list):
+        return False
+    return [str(item) for item in options] == MACOS_SESSION_RUNNER_OPTIONS
+
+
+def _allowed_macos_session_runs_on(
+    path: Path,
+    job_name: str,
+    runs_on: Any,
+    data: dict[str, Any],
+) -> bool:
+    if not _is_macos_session_workflow_path(path):
+        return False
+    if str(job_name) != MACOS_SESSION_JOB:
+        return False
+    if not isinstance(runs_on, str) or runs_on.strip() != MACOS_SESSION_RUNS_ON:
+        return False
+    return _macos_session_runner_choice_ok(data)
+
+
 def _permissions_contents_read(perm: Any, where: str) -> None:
     if perm is None:
         raise GuardError(f"{where}: permissions is required (contents: read)")
@@ -194,6 +249,8 @@ def check_workflow_file(path: Path) -> list[str]:
         joined = " ".join(labels).lower()
         if "self-hosted" in joined or re.search(r"self-hosted", str(job.get("runs-on")), re.I):
             errors.append(f"{where}: self-hosted runner is forbidden")
+            continue
+        if _allowed_macos_session_runs_on(path, str(job_name), job.get("runs-on"), data):
             continue
         if not labels:
             errors.append(f"{where}: runs-on must be a GitHub-hosted runner")
