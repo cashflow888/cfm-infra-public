@@ -1,0 +1,292 @@
+name: macos-session
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Session length in minutes (default 75, maximum 85)
+        required: false
+        default: "75"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-session
+  cancel-in-progress: false
+
+jobs:
+  session:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Prepare session access
+        env:
+          MAC_SESSION_PASSWORD: ${{ secrets.MAC_SESSION_PASSWORD }}
+          MINUTES_INPUT: ${{ inputs.minutes }}
+        run: |
+          set +x
+          set -euo pipefail
+
+          mask() {
+            value="${1:-}"
+            [ -n "${value}" ] || return 0
+            printf '%s\n' "${value}" | while IFS= read -r line || [ -n "${line}" ]; do
+              [ -n "${line}" ] || continue
+              printf '::add-mask::%s\n' "${line}"
+            done
+          }
+
+          mask "${MAC_SESSION_PASSWORD:-}"
+
+          minutes="${MINUTES_INPUT:-75}"
+          case "${minutes}" in
+            ''|*[!0-9]*)
+              echo "invalid minutes"
+              exit 1
+              ;;
+          esac
+          minutes=$((10#${minutes}))
+          if [ "${minutes}" -lt 1 ]; then
+            echo "invalid minutes"
+            exit 1
+          fi
+          if [ "${minutes}" -gt 85 ]; then
+            minutes=85
+          fi
+          printf '%s\n' "${minutes}" > "${RUNNER_TEMP}/session-minutes"
+          chmod 600 "${RUNNER_TEMP}/session-minutes"
+
+          if [ -z "${MAC_SESSION_PASSWORD:-}" ]; then
+            echo "missing session secret"
+            exit 1
+          fi
+
+          # Set the runner account password from stdin, never from argv.
+          if ! printf '%s\n%s\n' "${MAC_SESSION_PASSWORD}" "${MAC_SESSION_PASSWORD}" \
+            | sudo /usr/bin/dscl . -passwd "/Users/${USER}" >/dev/null 2>&1; then
+            # Interactive dscl keeps the secret on stdin if -passwd does not read a pipe.
+            if ! printf 'passwd /Users/%s %s\nquit\n' "${USER}" "${MAC_SESSION_PASSWORD}" \
+              | sudo /usr/bin/dscl -q . >/dev/null 2>&1; then
+              echo "password update failed"
+              exit 1
+            fi
+          fi
+
+          kickstart="/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart"
+          sudo "${kickstart}" -activate -configure -access -on -allowAccessFor -allUsers -privs -all -restart -agent >/dev/null
+
+          # Legacy VNC password from stdin so the secret is not placed on argv.
+          if ! printf '%s\n%s\n' "${MAC_SESSION_PASSWORD}" "${MAC_SESSION_PASSWORD}" \
+            | sudo "${kickstart}" -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw >/dev/null; then
+            echo "screen sharing password update failed"
+            exit 1
+          fi
+
+      - name: Clone repositories
+        env:
+          MAC_REPO1_KEY: ${{ secrets.MAC_REPO1_KEY }}
+          MAC_REPO1_URL: ${{ secrets.MAC_REPO1_URL }}
+          MAC_REPO2_KEY: ${{ secrets.MAC_REPO2_KEY }}
+          MAC_REPO2_URL: ${{ secrets.MAC_REPO2_URL }}
+        run: |
+          set +x
+          set -euo pipefail
+
+          mask() {
+            value="${1:-}"
+            [ -n "${value}" ] || return 0
+            printf '%s\n' "${value}" | while IFS= read -r line || [ -n "${line}" ]; do
+              [ -n "${line}" ] || continue
+              printf '::add-mask::%s\n' "${line}"
+            done
+          }
+
+          mask "${MAC_REPO1_KEY:-}"
+          mask "${MAC_REPO1_URL:-}"
+          mask "${MAC_REPO2_KEY:-}"
+          mask "${MAC_REPO2_URL:-}"
+
+          if [ -z "${MAC_REPO1_KEY:-}" ] || [ -z "${MAC_REPO1_URL:-}" ] \
+            || [ -z "${MAC_REPO2_KEY:-}" ] || [ -z "${MAC_REPO2_URL:-}" ]; then
+            echo "missing repository secret"
+            exit 1
+          fi
+
+          umask 077
+          mkdir -p "${HOME}/.ssh" "${HOME}/work"
+          chmod 700 "${HOME}/.ssh"
+
+          printf '%s\n' "${MAC_REPO1_KEY}" | tr -d '\r' > "${HOME}/.ssh/repo1_key"
+          chmod 600 "${HOME}/.ssh/repo1_key"
+          printf '%s\n' "${MAC_REPO2_KEY}" | tr -d '\r' > "${HOME}/.ssh/repo2_key"
+          chmod 600 "${HOME}/.ssh/repo2_key"
+
+          cat > "${HOME}/.ssh/github_known_hosts" <<'EOF'
+          github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+          github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+          github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+          EOF
+          # The heredoc above is indented with the YAML block; strip leading spaces.
+          tmp_known="${HOME}/.ssh/github_known_hosts.tmp"
+          sed 's/^[[:space:]]*//' "${HOME}/.ssh/github_known_hosts" > "${tmp_known}"
+          mv "${tmp_known}" "${HOME}/.ssh/github_known_hosts"
+          chmod 600 "${HOME}/.ssh/github_known_hosts"
+
+          GIT_SSH_COMMAND="ssh -i ${HOME}/.ssh/repo1_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${HOME}/.ssh/github_known_hosts -o BatchMode=yes"
+          export GIT_SSH_COMMAND
+          if ! git clone --quiet "${MAC_REPO1_URL}" "${HOME}/work/r1" >/dev/null 2>&1; then
+            echo "clone r1 failed"
+            exit 1
+          fi
+          echo "cloned r1"
+
+          GIT_SSH_COMMAND="ssh -i ${HOME}/.ssh/repo2_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${HOME}/.ssh/github_known_hosts -o BatchMode=yes"
+          export GIT_SSH_COMMAND
+          if ! git clone --quiet "${MAC_REPO2_URL}" "${HOME}/work/r2" >/dev/null 2>&1; then
+            echo "clone r2 failed"
+            exit 1
+          fi
+          echo "cloned r2"
+
+      - name: Start reverse tunnel
+        env:
+          MAC_TUNNEL_KEY: ${{ secrets.MAC_TUNNEL_KEY }}
+          MAC_TUNNEL_HOST: ${{ secrets.MAC_TUNNEL_HOST }}
+          MAC_TUNNEL_USER: ${{ secrets.MAC_TUNNEL_USER }}
+          MAC_TUNNEL_KNOWN_HOSTS: ${{ secrets.MAC_TUNNEL_KNOWN_HOSTS }}
+        run: |
+          set +x
+          set -euo pipefail
+
+          mask() {
+            value="${1:-}"
+            [ -n "${value}" ] || return 0
+            printf '%s\n' "${value}" | while IFS= read -r line || [ -n "${line}" ]; do
+              [ -n "${line}" ] || continue
+              printf '::add-mask::%s\n' "${line}"
+            done
+          }
+
+          mask "${MAC_TUNNEL_KEY:-}"
+          mask "${MAC_TUNNEL_HOST:-}"
+          mask "${MAC_TUNNEL_USER:-}"
+          mask "${MAC_TUNNEL_KNOWN_HOSTS:-}"
+          if [ -n "${MAC_TUNNEL_USER:-}" ] && [ -n "${MAC_TUNNEL_HOST:-}" ]; then
+            mask "${MAC_TUNNEL_USER}@${MAC_TUNNEL_HOST}"
+          fi
+
+          if [ -z "${MAC_TUNNEL_KEY:-}" ] || [ -z "${MAC_TUNNEL_HOST:-}" ] \
+            || [ -z "${MAC_TUNNEL_USER:-}" ] || [ -z "${MAC_TUNNEL_KNOWN_HOSTS:-}" ]; then
+            echo "missing tunnel secret"
+            exit 1
+          fi
+
+          umask 077
+          mkdir -p "${HOME}/.ssh"
+          chmod 700 "${HOME}/.ssh"
+
+          printf '%s\n' "${MAC_TUNNEL_KEY}" | tr -d '\r' > "${HOME}/.ssh/tunnel_key"
+          chmod 600 "${HOME}/.ssh/tunnel_key"
+          printf '%s\n' "${MAC_TUNNEL_KNOWN_HOSTS}" | tr -d '\r' > "${HOME}/.ssh/tunnel_known_hosts"
+          chmod 600 "${HOME}/.ssh/tunnel_known_hosts"
+
+          pidfile="${HOME}/.ssh/tunnel.pid"
+          attempt=1
+          up=0
+          while [ "${attempt}" -le 5 ]; do
+            nohup ssh -N \
+              -R localhost:15900:localhost:5900 \
+              -i "${HOME}/.ssh/tunnel_key" \
+              -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="${HOME}/.ssh/tunnel_known_hosts" \
+              -o ServerAliveInterval=30 \
+              -o ExitOnForwardFailure=yes \
+              -o BatchMode=yes \
+              "${MAC_TUNNEL_USER}@${MAC_TUNNEL_HOST}" \
+              >/dev/null 2>&1 &
+            pid=$!
+            disown >/dev/null 2>&1 || true
+            sleep 3
+            if kill -0 "${pid}" >/dev/null 2>&1; then
+              printf '%s\n' "${pid}" > "${pidfile}"
+              chmod 600 "${pidfile}"
+              echo "tunnel up"
+              up=1
+              break
+            fi
+            echo "tunnel down"
+            attempt=$((attempt + 1))
+            if [ "${attempt}" -le 5 ]; then
+              sleep 10
+            fi
+          done
+
+          if [ "${up}" -ne 1 ]; then
+            echo "tunnel down"
+            exit 1
+          fi
+
+      - name: Hold session
+        run: |
+          set +x
+          set -euo pipefail
+
+          minutes="$(cat "${RUNNER_TEMP}/session-minutes")"
+          n=1
+          while [ "${n}" -le "${minutes}" ]; do
+            if [ -f "${HOME}/session-done" ]; then
+              exit 0
+            fi
+            echo "session alive ${n}/${minutes}"
+            i=0
+            while [ "${i}" -lt 60 ]; do
+              if [ -f "${HOME}/session-done" ]; then
+                exit 0
+              fi
+              sleep 1
+              i=$((i + 1))
+            done
+            n=$((n + 1))
+          done
+
+      - name: Cleanup
+        if: always()
+        run: |
+          set +x
+          set +e
+
+          # Best-effort Apple ID / Xcode account cleanup. Errors are ignored.
+          defaults delete com.apple.dt.Xcode IDEProvisioningTeamByIdentifier >/dev/null 2>&1
+          defaults delete com.apple.dt.Xcode IDEProvisioningTeams >/dev/null 2>&1
+          defaults delete com.apple.dt.Xcode DVTDeveloperAccountManagerAppleIDLists >/dev/null 2>&1
+          i=0
+          while [ "${i}" -lt 20 ]; do
+            security delete-internet-password >/dev/null 2>&1 || break
+            i=$((i + 1))
+          done
+
+          pidfile="${HOME}/.ssh/tunnel.pid"
+          if [ -f "${pidfile}" ]; then
+            pid="$(cat "${pidfile}")"
+            kill "${pid}" >/dev/null 2>&1
+            rm -f "${pidfile}"
+          fi
+
+          rm -f \
+            "${HOME}/.ssh/repo1_key" \
+            "${HOME}/.ssh/repo2_key" \
+            "${HOME}/.ssh/tunnel_key" \
+            "${HOME}/.ssh/tunnel_known_hosts" \
+            "${HOME}/.ssh/github_known_hosts" \
+            "${HOME}/.ssh/github_known_hosts.tmp"
+          rm -rf "${HOME}/work"
+          rm -f "${HOME}/session-done"
+          rm -f "${RUNNER_TEMP}/session-minutes"
+
+          kickstart="/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart"
+          sudo "${kickstart}" -deactivate -configure -access -off -stop >/dev/null 2>&1
+
+          exit 0
