@@ -1,0 +1,61 @@
+version: 2.1
+
+parameters:
+  resource_class:
+    type: enum
+    enum: ["small"]
+    default: small
+
+jobs:
+  gitleaks:
+    docker:
+      - image: cimg/python:3.13
+    resource_class: << parameters.resource_class >>
+    steps:
+      - checkout
+      - run:
+          name: Gitleaks gate
+          command: bash scripts/ci_gitleaks.sh
+
+  lint:
+    docker:
+      - image: cimg/python:3.13
+    resource_class: << parameters.resource_class >>
+    steps:
+      - checkout
+      - run:
+          name: Install PyYAML
+          command: python3 -m pip install --user pyyaml
+      - run:
+          name: Compile Python
+          command: python3 -m compileall -q scripts tests
+      - run:
+          name: Public CI guard
+          command: python3 scripts/ci_public_guard.py
+
+  pytest:
+    docker:
+      - image: cimg/python:3.13
+    resource_class: << parameters.resource_class >>
+    steps:
+      - checkout
+      - run:
+          name: Create venv and install test dependencies
+          command: |
+            python3 -m venv /tmp/ci-venv
+            /tmp/ci-venv/bin/pip install pytest pytest-xdist pyyaml
+      - run:
+          name: Run pytest
+          command: |
+            /tmp/ci-venv/bin/python -m pytest -n auto -q tests --basetemp=/tmp/pytest-basetemp
+      - run:
+          name: Clean temporary test state
+          command: rm -rf /tmp/pytest-basetemp /tmp/ci-venv
+          when: always
+
+workflows:
+  ci:
+    jobs:
+      - gitleaks
+      - lint
+      - pytest
