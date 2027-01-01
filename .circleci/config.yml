@@ -10,7 +10,7 @@ jobs:
   gitleaks:
     docker:
       - image: cimg/python:3.13
-    resource_class: << parameters.resource_class >>
+    resource_class: small
     steps:
       - checkout
       - run:
@@ -20,7 +20,7 @@ jobs:
   lint:
     docker:
       - image: cimg/python:3.13
-    resource_class: << parameters.resource_class >>
+    resource_class: small
     steps:
       - checkout
       - run:
@@ -39,7 +39,7 @@ jobs:
   pytest:
     docker:
       - image: cimg/python:3.13
-    resource_class: << parameters.resource_class >>
+    resource_class: small
     steps:
       - checkout
       - run:
