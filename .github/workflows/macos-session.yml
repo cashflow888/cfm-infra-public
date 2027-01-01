@@ -63,26 +63,54 @@ jobs:
             exit 1
           fi
 
-          if ! sudo /usr/bin/dscl . -passwd "/Users/${USER}" "${MAC_SESSION_PASSWORD}" >/dev/null 2>&1; then
-            echo "password update failed"
-            exit 1
-          fi
-
-          if ! /usr/bin/dscl . -authonly "${USER}" "${MAC_SESSION_PASSWORD}" >/dev/null 2>&1; then
-            echo "password verification failed"
-            exit 1
-          fi
-
           kickstart="/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart"
-          sudo "${kickstart}" -activate -configure -access -on -allowAccessFor -allUsers -privs -all -restart -agent >/dev/null
+          vnc_ok=0
+          session_user=""
 
-          if ! sudo "${kickstart}" -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "${MAC_SESSION_PASSWORD}" >/dev/null 2>&1; then
+          # Legacy screen-sharing password is attempted first and independently.
+          # Command failures must not abort the step under set -e.
+          sudo "${kickstart}" -activate -configure -access -on -allowAccessFor -allUsers -privs -all -restart -agent >/dev/null 2>&1 || true
+          sudo "${kickstart}" -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "${MAC_SESSION_PASSWORD}" >/dev/null 2>&1 || true
+          sudo "${kickstart}" -restart -agent >/dev/null 2>&1 || true
+          if sudo test -f /Library/Preferences/com.apple.VNCSettings.txt >/dev/null 2>&1; then
+            vnc_ok=1
+          else
             echo "screen sharing password update failed"
-            exit 1
           fi
 
-          if ! sudo test -f /Library/Preferences/com.apple.VNCSettings.txt >/dev/null 2>&1; then
-            echo "screen sharing password update failed"
+          sudo /usr/bin/dscl . -passwd /Users/runner "${MAC_SESSION_PASSWORD}" >/dev/null 2>&1 || true
+          if /usr/bin/dscl . -authonly runner "${MAC_SESSION_PASSWORD}" >/dev/null 2>&1; then
+            session_user="runner"
+          fi
+
+          if [ -z "${session_user}" ]; then
+            sudo /usr/sbin/sysadminctl -resetPasswordFor runner -newPassword "${MAC_SESSION_PASSWORD}" </dev/null >/dev/null 2>&1 || true
+            if /usr/bin/dscl . -authonly runner "${MAC_SESSION_PASSWORD}" >/dev/null 2>&1; then
+              session_user="runner"
+            fi
+          fi
+
+          if [ -z "${session_user}" ]; then
+            if ! /usr/bin/dscl . -read /Users/sessionadmin >/dev/null 2>&1; then
+              : > "${RUNNER_TEMP}/sessionadmin-created"
+              chmod 600 "${RUNNER_TEMP}/sessionadmin-created"
+            fi
+            sudo /usr/sbin/sysadminctl -addUser sessionadmin -password "${MAC_SESSION_PASSWORD}" -admin </dev/null >/dev/null 2>&1 || true
+            sudo "${kickstart}" -configure -users sessionadmin -access -on -privs -all >/dev/null 2>&1 || true
+            sudo "${kickstart}" -configure -allowAccessFor -specifiedUsers >/dev/null 2>&1 || true
+            if /usr/bin/dscl . -authonly sessionadmin "${MAC_SESSION_PASSWORD}" >/dev/null 2>&1; then
+              session_user="sessionadmin"
+            fi
+          fi
+
+          if [ -n "${session_user}" ]; then
+            echo "::notice::session user: ${session_user}"
+          else
+            echo "session user setup failed"
+          fi
+
+          if [ "${vnc_ok}" -ne 1 ] && [ -z "${session_user}" ]; then
+            echo "session access setup failed"
             exit 1
           fi
 
@@ -287,6 +315,11 @@ jobs:
           rm -rf "${HOME}/work"
           rm -f "${HOME}/session-done"
           rm -f "${RUNNER_TEMP}/session-minutes"
+
+          if [ -f "${RUNNER_TEMP}/sessionadmin-created" ]; then
+            sudo /usr/sbin/sysadminctl -deleteUser sessionadmin </dev/null >/dev/null 2>&1
+            rm -f "${RUNNER_TEMP}/sessionadmin-created"
+          fi
 
           kickstart="/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart"
           sudo "${kickstart}" -deactivate -configure -access -off -stop >/dev/null 2>&1
