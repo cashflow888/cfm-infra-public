@@ -64,15 +64,24 @@ paths = ['''(?:^|/)tests/''']
 
 # Internal bot and supervisor identities as general uppercase shapes.
 # Public all-caps words already used in this repository stay allowed.
+# RE2 has no lookahead, so those public words are rule allowlists.
 [[rules]]
 id = "public-repo-internal-bot-identity"
 description = "Internal bot or supervisor identity is forbidden in public source files."
-regex = '''\b(?:[A-Z]{4}[1-9]|[A-Z]{5}[_-][A-Z]{4}|(?!(?:ASSET|BEGIN|BLOCK|ERROR|HIANY|LIMIT|MERGE|WHERE)\b)[A-Z]{5}|(?!(?:CONFIG|DEPLOY|ELOTAG|FAILED|GYOKER|INSERT|SELECT|TMPDIR|VALUES|XXXXXX)\b)[A-Z]{6}|(?!(?:CHANGELOG|MIGRATION|OSZTALYOK)\b)[A-Z]{9})\b'''
+regex = '''\b(?:[A-Z]{4}[1-9]|[A-Z]{5}[_-][A-Z]{4}|[A-Z]{5}|[A-Z]{6}|[A-Z]{9})\b'''
 tags = ["internal", "identity"]
 
 [[rules.allowlists]]
 description = "Synthetic identity fixtures belong only under tests/."
-paths = ['''(?:^|/)tests/''']
+paths = ['''(?:^|/)tests/''', '''(?:^|/)\.gitleaks\.toml$''']
+
+[[rules.allowlists]]
+description = "Public all-caps words already present in this repository."
+regexes = [
+  '''^(?:ASSET|BEGIN|BLOCK|ERROR|HIANY|LIMIT|MERGE|WHERE)$''',
+  '''^(?:CONFIG|DEPLOY|ELOTAG|FAILED|GYOKER|INSERT|SELECT|TMPDIR|VALUES|XXXXXX)$''',
+  '''^(?:CHANGELOG|MIGRATION|OSZTALYOK)$''',
+]
 
 # Narrow global allowlist: bytecode caches and synthetic fixtures under tests/.
 [allowlist]
