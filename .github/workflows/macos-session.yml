@@ -63,23 +63,25 @@ jobs:
             exit 1
           fi
 
-          # Set the runner account password from stdin, never from argv.
-          if ! printf '%s\n%s\n' "${MAC_SESSION_PASSWORD}" "${MAC_SESSION_PASSWORD}" \
-            | sudo /usr/bin/dscl . -passwd "/Users/${USER}" >/dev/null 2>&1; then
-            # Interactive dscl keeps the secret on stdin if -passwd does not read a pipe.
-            if ! printf 'passwd /Users/%s %s\nquit\n' "${USER}" "${MAC_SESSION_PASSWORD}" \
-              | sudo /usr/bin/dscl -q . >/dev/null 2>&1; then
-              echo "password update failed"
-              exit 1
-            fi
+          if ! sudo /usr/bin/dscl . -passwd "/Users/${USER}" "${MAC_SESSION_PASSWORD}" >/dev/null 2>&1; then
+            echo "password update failed"
+            exit 1
+          fi
+
+          if ! /usr/bin/dscl . -authonly "${USER}" "${MAC_SESSION_PASSWORD}" >/dev/null 2>&1; then
+            echo "password verification failed"
+            exit 1
           fi
 
           kickstart="/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart"
           sudo "${kickstart}" -activate -configure -access -on -allowAccessFor -allUsers -privs -all -restart -agent >/dev/null
 
-          # Legacy VNC password from stdin so the secret is not placed on argv.
-          if ! printf '%s\n%s\n' "${MAC_SESSION_PASSWORD}" "${MAC_SESSION_PASSWORD}" \
-            | sudo "${kickstart}" -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw >/dev/null; then
+          if ! sudo "${kickstart}" -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "${MAC_SESSION_PASSWORD}" >/dev/null 2>&1; then
+            echo "screen sharing password update failed"
+            exit 1
+          fi
+
+          if ! sudo test -f /Library/Preferences/com.apple.VNCSettings.txt >/dev/null 2>&1; then
             echo "screen sharing password update failed"
             exit 1
           fi
