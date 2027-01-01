@@ -10,7 +10,7 @@ jobs:
   gitleaks:
     docker:
       - image: cimg/python:3.13
-    resource_class: << parameters.resource_class >>
+    resource_class: small
     steps:
       - checkout
       - run:
@@ -20,7 +20,7 @@ jobs:
   lint:
     docker:
       - image: cimg/python:3.13
-    resource_class: << parameters.resource_class >>
+    resource_class: small
     steps:
       - checkout
       - run:
@@ -32,11 +32,14 @@ jobs:
       - run:
           name: Public CI guard
           command: python3 scripts/ci_public_guard.py
+      - run:
+          name: Internal identifier guard
+          command: python3 scripts/ci_internal_id_guard.py
 
   pytest:
     docker:
       - image: cimg/python:3.13
-    resource_class: << parameters.resource_class >>
+    resource_class: small
     steps:
       - checkout
       - run:
