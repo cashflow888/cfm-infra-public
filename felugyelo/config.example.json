@@ -5,8 +5,6 @@
   "heartbeat_url": "https://heartbeat.example.invalid/health",
   "notify_to": "ops@example.invalid",
   "api_token": "ENV:API_TOKEN",
-  "ci_vegrehajto": "ci-worker",
-  "deploy_vegrehajto": "deploy-worker",
   "timeouts_sec": {
     "cycle": 210,
     "service": 240,

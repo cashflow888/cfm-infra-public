@@ -49,30 +49,30 @@ tags = ["pii", "email"]
 description = "Synthetic personal-email fixtures belong only under tests/."
 paths = ['''(?:^|/)tests/''']
 
-# Internal hostnames and aliases. Literals are split with a character class so
-# this file does not match its own rule. tests/ stays allowlisted.
+# Internal hostnames and aliases as general shapes, without listing live names.
+# tests/ stays allowlisted so synthetic fixtures can live there.
 [[rules]]
 id = "public-repo-internal-hostname"
 description = "Internal hostname or host alias is forbidden in public source files."
-regex = '''(?i)\b(?:oc[i]1|sr[v]1|cfm-serve[r]|cfm-tesz[t]|cfm-ele[s]|plus1-bo[x]|box-plu[s][1-6]|box-ultr[a])\b'''
-keywords = ["oci1", "srv1", "cfm-server", "cfm-teszt", "cfm-eles", "plus1-box", "box-plus", "box-ultra"]
+regex = '''(?i)\b(?:(?:srv|oci|vm|gw|ns)[0-9]{1,3}|[a-z]{2,8}-(?:server|teszt|eles|prod)|[a-z]{3,}[0-9]-box|box-[a-z]{3,}[0-9]?)\b'''
+keywords = ["srv", "oci", "vm", "gw", "ns", "-server", "-teszt", "-eles", "-prod", "-box", "box-"]
 tags = ["internal", "hostname"]
 
 [[rules.allowlists]]
 description = "Synthetic hostname fixtures belong only under tests/."
-paths = ['''(?:^|/)tests/''', '''(?:^|/)\.gitleaks\.toml$''']
+paths = ['''(?:^|/)tests/''']
 
-# Internal bot and supervisor identities. Same character-class split as above.
+# Internal bot and supervisor identities as general uppercase shapes.
+# Public all-caps words already used in this repository stay allowed.
 [[rules]]
 id = "public-repo-internal-bot-identity"
 description = "Internal bot or supervisor identity is forbidden in public source files."
-regex = '''\b(?:PLUS[1-6]|ULTR[A](?:_ROB[I]|_TIM[I]|-MER[O])?|ORACL[E]|TESZ[T]|FELUGYEL[O]|POST[A])\b'''
-keywords = ["PLUS1", "PLUS2", "PLUS3", "PLUS4", "PLUS5", "PLUS6", "ULTRA", "ORACLE", "TESZT", "FELUGYELO", "POSTA"]
+regex = '''\b(?:[A-Z]{4}[1-9]|[A-Z]{5}[_-][A-Z]{4}|(?!(?:ASSET|BEGIN|BLOCK|ERROR|HIANY|LIMIT|MERGE|WHERE)\b)[A-Z]{5}|(?!(?:CONFIG|DEPLOY|ELOTAG|FAILED|GYOKER|INSERT|SELECT|TMPDIR|VALUES|XXXXXX)\b)[A-Z]{6}|(?!(?:CHANGELOG|MIGRATION|OSZTALYOK)\b)[A-Z]{9})\b'''
 tags = ["internal", "identity"]
 
 [[rules.allowlists]]
 description = "Synthetic identity fixtures belong only under tests/."
-paths = ['''(?:^|/)tests/''', '''(?:^|/)\.gitleaks\.toml$''']
+paths = ['''(?:^|/)tests/''']
 
 # Narrow global allowlist: bytecode caches and synthetic fixtures under tests/.
 [allowlist]

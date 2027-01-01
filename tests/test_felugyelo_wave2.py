@@ -51,18 +51,12 @@ def _rule(rule_id):
     raise AssertionError(f"missing gitleaks rule: {rule_id}")
 
 
-def _expand_sample(regex):
-    """Build one matching sample from a rule regex without storing live names."""
-    body = regex
-    body = re.sub(r"^\(\?i\)", "", body)
-    body = body.replace(r"\b", "")
-    match = re.search(r"\(\?:(.*)\)", body)
-    if not match:
-        raise AssertionError("rule regex has no alternation")
-    first = match.group(1).split("|", 1)[0]
-    sample = re.sub(r"\[([^\]]+)\]", lambda item: item.group(1)[0], first)
-    sample = sample.replace(r"\.", ".")
-    return sample
+def _host_sample():
+    return "vm1.example.invalid"
+
+
+def _bot_sample():
+    return "ROLE1"
 
 
 def _public_files():
@@ -166,11 +160,14 @@ def test_gap_elotag_and_vege_teendo(monkeypatch):
     assert jelzes.vege_teendo({"meta_json": "nem-json"}, "ci").startswith(jelzes.ELOTAG)
 
 
-def test_example_config_has_neutral_executor_placeholders():
+def test_example_config_stays_public_and_unchanged_from_wave1():
     adat = json.loads(EXAMPLE.read_text(encoding="utf-8"))
-    assert adat["ci_vegrehajto"] == "ci-worker"
-    assert adat["deploy_vegrehajto"] == "deploy-worker"
+    assert adat["data_dir"] == "./data"
+    assert adat["api_token"] == "ENV:API_TOKEN"
+    assert "ci_vegrehajto" not in adat
+    assert "deploy_vegrehajto" not in adat
     blob = EXAMPLE.read_text(encoding="utf-8")
+    assert "example.invalid" in blob
     for tiltott in ("/var/lib/", "/home/", "192.168.", "10.0.", ".botposta-"):
         assert tiltott not in blob
 
@@ -421,10 +418,15 @@ def test_new_gitleaks_rules_match_runtime_samples_and_spare_public_text():
     bot = _rule(BOT_RULE)
     host_re = re.compile(host["regex"])
     bot_re = re.compile(bot["regex"])
-    host_sample = _expand_sample(host["regex"])
-    bot_sample = _expand_sample(bot["regex"])
+    host_sample = _host_sample()
+    bot_sample = _bot_sample()
     assert host_re.search(f"ssh {host_sample}")
     assert bot_re.search(f"role {bot_sample}")
+    assert host_re.search("alias1-box.example.invalid")
+    assert bot_re.search("WATCH_TEAM")
+    gitleaks_text = GITLEAKS.read_text(encoding="utf-8")
+    assert host_re.search(gitleaks_text) is None
+    assert bot_re.search(gitleaks_text) is None
     for nyilvános in (
         "https://api.example.invalid/health",
         "ubuntu-latest",
@@ -441,8 +443,6 @@ def test_repo_stays_clean_under_new_gitleaks_rules():
     host_re = re.compile(_rule(HOST_RULE)["regex"])
     bot_re = re.compile(_rule(BOT_RULE)["regex"])
     for path in _public_files():
-        if path.name == ".gitleaks.toml":
-            continue
         try:
             szoveg = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:

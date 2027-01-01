@@ -32,7 +32,7 @@ Jobs:
 
 ## Layout / Könyvtárszerkezet
 
-- `felugyelo/` — public-safe modules: `ido`, `kor_hatar`, `hb_ok`, `kezi`, `config`, `logutil`, `jelzes`, `main_red`, `ultra_wake`, and `config.example.json`
+- `felugyelo/` — public-safe core modules and `config.example.json`
 - `infra/ci-meres/` — placeholder for later CI measurement helpers
 - `scripts/` — public CI helpers, including pytest sharding
 - `tests/` — unit tests
